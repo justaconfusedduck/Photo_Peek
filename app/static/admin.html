@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Photo Priority — Dashboard</title>
+<style>
+  :root { color-scheme: dark; --bg: #111; --panel: #1a1a1a; --fg: #eee; --muted: #999; --border: #2e2e2e; --gold: #f5b942; --err: #e05252; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--fg); padding: 1rem; max-width: 1100px; margin-inline: auto; }
+  h1, h2 { margin: 0 0 .75rem; font-weight: 600; }
+  h1 { font-size: 1.25rem; }
+  h2 { font-size: 1rem; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
+  form.row, .toolbar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  input, select, button { background: #242424; color: var(--fg); border: 1px solid #3a3a3a; border-radius: 6px; padding: .45rem .65rem; font: inherit; font-size: .9rem; }
+  button { cursor: pointer; }
+  button:hover { background: #2f2f2f; }
+  input[name="folder"] { flex: 1; min-width: 220px; }
+  #err { color: var(--err); font-size: .9rem; margin-top: .5rem; min-height: 1.2em; }
+  .shoot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; padding: .6rem 0; border-top: 1px solid var(--border); }
+  .shoot:first-child { border-top: none; }
+  .shoot-info { display: flex; flex-direction: column; gap: .2rem; min-width: 200px; }
+  .muted { color: var(--muted); font-size: .82rem; }
+  .link-box { font-family: ui-monospace, monospace; font-size: .8rem; color: #9ecbff; word-break: break-all; }
+  .actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+  table { width: 100%; border-collapse: collapse; margin-top: .75rem; }
+  th, td { text-align: left; padding: .5rem; border-top: 1px solid var(--border); vertical-align: middle; font-size: .9rem; }
+  th { color: var(--muted); font-weight: 500; border-top: none; }
+  td img { width: 72px; height: 54px; object-fit: cover; border-radius: 4px; background: #222; display: block; }
+  .stars { color: var(--gold); white-space: nowrap; }
+  .note { max-width: 360px; white-space: pre-wrap; word-break: break-word; }
+  .badge { font-size: .75rem; padding: .15rem .45rem; border-radius: 4px; border: 1px solid #444; }
+  .badge.off { color: var(--err); border-color: var(--err); }
+</style>
+</head>
+<body>
+<h1>Photo Priority — Dashboard</h1>
+
+<section class="panel">
+  <h2>Add Shoot</h2>
+  <form class="row" id="add-form">
+    <input name="name" placeholder="Shoot name" required>
+    <input name="folder" placeholder="Folder path (e.g. samples)" required>
+    <input name="expires_at" type="date" title="Optional expiry date">
+    <button type="submit">Add</button>
+  </form>
+  <div id="err" role="alert"></div>
+</section>
+
+<section class="panel">
+  <h2>Shoots</h2>
+  <div id="shoots"></div>
+</section>
+
+<section class="panel" id="photos-panel" hidden>
+  <div class="toolbar" style="justify-content:space-between">
+    <h2 id="photos-title" style="margin:0">Photos</h2>
+    <div class="toolbar">
+      <label class="muted">Sort
+        <select id="sort">
+          <option value="stars">Stars (high → low)</option>
+          <option value="name">Filename</option>
+        </select>
+      </label>
+      <label class="muted">Export ≥
+        <select id="min-stars">
+          <option value="1">1★</option>
+          <option value="2">2★</option>
+          <option value="3" selected>3★</option>
+          <option value="4">4★</option>
+          <option value="5">5★</option>
+        </select>
+      </label>
+      <button type="button" id="export-btn">Download .txt</button>
+      <button type="button" id="sync-btn">Sync to darktable</button>
+    </div>
+  </div>
+  <div id="sync-panel" hidden style="margin-top:.75rem;padding:.75rem;background:#222;border:1px solid #3a3a3a;border-radius:6px;font-size:.88rem"></div>
+  <table>
+    <thead>
+      <tr><th>Preview</th><th>Filename</th><th>Rating</th><th>Note</th><th>Status</th></tr>
+    </thead>
+    <tbody id="photos-body"></tbody>
+  </table>
+</section>
+
+<script>
+let selectedShootId = null;
+const errEl = document.getElementById("err");
+
+function showError(msg) { errEl.textContent = msg || ""; }
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, opts);
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try { detail = (await res.json()).detail || detail; } catch {}
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+function shareUrl(token) {
+  return `${location.protocol}//${location.hostname}:8000/s/${token}`;
+}
+
+async function loadShoots() {
+  const shoots = await api("/api/shoots");
+  const container = document.getElementById("shoots");
+  container.textContent = "";
+  if (!shoots.length) {
+    const p = document.createElement("p");
+    p.className = "muted";
+    p.textContent = "No shoots yet.";
+    container.appendChild(p);
+    return;
+  }
+
+  shoots.forEach((s) => {
+    const row = document.createElement("div");
+    row.className = "shoot";
+
+    const info = document.createElement("div");
+    info.className = "shoot-info";
+    const title = document.createElement("div");
+    title.textContent = `${s.name} `;
+    const badge = document.createElement("span");
+    badge.className = "badge" + (s.active ? "" : " off");
+    badge.textContent = s.active ? "Active" : "Disabled";
+    title.appendChild(badge);
+
+    const meta = document.createElement("div");
+    meta.className = "muted";
+    meta.textContent = `${s.photo_count} photos (${s.rated_count || 0} rated) · ${s.folder}`;
+
+    const link = document.createElement("div");
+    link.className = "link-box";
+    link.textContent = shareUrl(s.token);
+    info.append(title, meta, link);
+
+    const actions = document.createElement("div");
+    actions.className = "actions";
+
+    const expiry = document.createElement("input");
+    expiry.type = "date";
+    expiry.value = s.expires_at || "";
+    expiry.title = "Expiry date";
+    expiry.onchange = async () => {
+      try {
+        showError("");
+        await api(`/api/shoots/${s.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ expires_at: expiry.value }),
+        });
+      } catch (e) { showError(e.message); }
+    };
+
+    const toggle = document.createElement("button");
+    toggle.textContent = s.active ? "Disable" : "Enable";
+    toggle.onclick = async () => {
+      try {
+        showError("");
+        await api(`/api/shoots/${s.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ active: !s.active }),
+        });
+        await loadShoots();
+      } catch (e) { showError(e.message); }
+    };
+
+    const regen = document.createElement("button");
+    regen.textContent = "New link";
+    regen.onclick = async () => {
+      try {
+        showError("");
+        await api(`/api/shoots/${s.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ regenerate_token: true }),
+        });
+        await loadShoots();
+      } catch (e) { showError(e.message); }
+    };
+
+    const openBtn = document.createElement("button");
+    openBtn.textContent = "View photos";
+    openBtn.onclick = () => selectShoot(s.id, s.name);
+
+    const delBtn = document.createElement("button");
+    delBtn.textContent = "Delete";
+    delBtn.onclick = async () => {
+      if (!confirm(`Remove "${s.name}" from the dashboard? (Files on disk are not deleted.)`)) return;
+      try {
+        showError("");
+        await api(`/api/shoots/${s.id}`, { method: "DELETE" });
+        if (selectedShootId === s.id) {
+          selectedShootId = null;
+          document.getElementById("photos-panel").hidden = true;
+        }
+        await loadShoots();
+      } catch (e) { showError(e.message); }
+    };
+
+    actions.append(expiry, toggle, regen, openBtn, delBtn);
+    row.append(info, actions);
+    container.appendChild(row);
+  });
+}
+
+async function selectShoot(id, name) {
+  selectedShootId = id;
+  document.getElementById("photos-title").textContent = `Photos — ${name}`;
+  document.getElementById("photos-panel").hidden = false;
+  await loadPhotos();
+}
+
+async function loadPhotos() {
+  if (!selectedShootId) return;
+  const sort = document.getElementById("sort").value;
+  const photos = await api(`/api/shoots/${selectedShootId}/photos?sort=${encodeURIComponent(sort)}`);
+  const body = document.getElementById("photos-body");
+  body.textContent = "";
+
+  photos.forEach((p) => {
+    const tr = document.createElement("tr");
+
+    const tdImg = document.createElement("td");
+    const img = document.createElement("img");
+    img.loading = "lazy";
+    img.alt = p.filename;
+    img.src = `/api/image/${p.id}/thumb`;
+    tdImg.appendChild(img);
+
+    const tdName = document.createElement("td");
+    tdName.textContent = p.filename;
+
+    const tdStars = document.createElement("td");
+    tdStars.className = "stars";
+    tdStars.textContent = p.rating ? "★".repeat(p.rating) + "☆".repeat(5 - p.rating) : "—";
+
+    const tdNote = document.createElement("td");
+    tdNote.className = "note";
+    tdNote.textContent = p.note || "";
+
+    const tdStatus = document.createElement("td");
+    const sel = document.createElement("select");
+    ["new", "editing", "done"].forEach((st) => {
+      const opt = document.createElement("option");
+      opt.value = st;
+      opt.textContent = st;
+      opt.selected = p.status === st;
+      sel.appendChild(opt);
+    });
+    sel.onchange = async () => {
+      try {
+        showError("");
+        await api(`/api/photos/${p.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: sel.value }),
+        });
+      } catch (e) { showError(e.message); }
+    };
+    tdStatus.appendChild(sel);
+
+    tr.append(tdImg, tdName, tdStars, tdNote, tdStatus);
+    body.appendChild(tr);
+  });
+}
+
+document.getElementById("add-form").onsubmit = async (e) => {
+  e.preventDefault();
+  showError("");
+  const fd = new FormData(e.target);
+  try {
+    await api("/api/shoots", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: fd.get("name"),
+        folder: fd.get("folder"),
+        expires_at: fd.get("expires_at") || "",
+      }),
+    });
+    e.target.reset();
+    await loadShoots();
+  } catch (err) { showError(err.message); }
+};
+
+document.getElementById("sort").onchange = loadPhotos;
+document.getElementById("export-btn").onclick = () => {
+  if (!selectedShootId) return;
+  const minStars = document.getElementById("min-stars").value;
+  location.href = `/api/shoots/${selectedShootId}/export?min_stars=${encodeURIComponent(minStars)}`;
+};
+
+document.getElementById("sync-btn").onclick = async () => {
+  if (!selectedShootId) return;
+  if (!confirm("Please close darktable before syncing ratings. Ready to preview changes?")) return;
+  const panel = document.getElementById("sync-panel");
+  panel.hidden = false;
+  panel.textContent = "Checking XMP files…";
+  try {
+    showError("");
+    const plan = await api(`/api/shoots/${selectedShootId}/darktable/preview`);
+    panel.textContent = "";
+
+    const heading = document.createElement("strong");
+    heading.textContent = `${plan.updates.length} file(s) will change, ${plan.skipped.length} skipped.`;
+    panel.appendChild(heading);
+
+    if (plan.updates.length) {
+      const ul = document.createElement("ul");
+      plan.updates.forEach((u) => {
+        const li = document.createElement("li");
+        li.textContent = `${u.xmp_path}: ${u.old_rating} → ${u.new_rating}`;
+        ul.appendChild(li);
+      });
+      panel.appendChild(ul);
+    }
+
+    if (plan.skipped.length) {
+      const sk = document.createElement("div");
+      sk.className = "muted";
+      sk.textContent = "Skipped:";
+      const ul = document.createElement("ul");
+      plan.skipped.forEach((s) => {
+        const li = document.createElement("li");
+        li.textContent = `${s.filename}: ${s.reason}`;
+        ul.appendChild(li);
+      });
+      panel.append(sk, ul);
+    }
+
+    if (plan.updates.length) {
+      const go = document.createElement("button");
+      go.textContent = "Confirm & Sync";
+      go.onclick = async () => {
+        try {
+          const res = await api(`/api/shoots/${selectedShootId}/darktable/sync`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ confirm: true }),
+          });
+          panel.textContent = "";
+          const done = document.createElement("strong");
+          done.textContent = `Updated ${res.updated.length}, skipped ${res.skipped.length}, errors ${res.errors.length}. Backup: ${res.backup_dir || "none"}`;
+          panel.appendChild(done);
+          if (res.errors.length) {
+            const ul = document.createElement("ul");
+            res.errors.forEach((e) => {
+              const li = document.createElement("li");
+              li.textContent = `${e.xmp_path}: ${e.error}`;
+              ul.appendChild(li);
+            });
+            panel.appendChild(ul);
+          }
+        } catch (err) { showError(err.message); }
+      };
+      panel.appendChild(go);
+    }
+  } catch (err) {
+    panel.hidden = true;
+    showError(err.message);
+  }
+};
+
+loadShoots().catch((e) => showError(e.message));
+</script>
+</body>
+</html>

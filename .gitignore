@@ -1,0 +1,10 @@
+.agents/
+.venv/
+samples/
+snp/
+PLAN.md 
+What_next.txt
+app/__pycache__/
+data/
+tests/
+inspo.png
