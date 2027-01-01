@@ -1,4 +1,4 @@
-# Photo Priority App
+# Photo Peek App
 
 Local photo-selection server for photographers. Share a private link with a client to preview low-res images, rate photos 1–5 stars (**5 = edit first**), and leave notes. View results on a local dashboard and sync ratings back to darktable XMP sidecars.
 

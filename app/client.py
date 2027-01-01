@@ -10,7 +10,7 @@ from app.images import SIZES, get_cached_image
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 CLIENT_HTML = STATIC_DIR / "client.html"
 
-app = FastAPI(title="Photo Priority - Client")
+app = FastAPI(title="Photo Peek - Client")
 
 
 class FeedbackUpdate(BaseModel):

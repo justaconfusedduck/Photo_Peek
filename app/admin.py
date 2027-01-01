@@ -13,7 +13,7 @@ ADMIN_HTML = Path(__file__).resolve().parent / "static" / "admin.html"
 ALLOWED_HOSTS = {"127.0.0.1:8001", "localhost:8001"}
 ALLOWED_ORIGINS = {"http://127.0.0.1:8001", "http://localhost:8001"}
 
-app = FastAPI(title="Photo Priority - Dashboard")
+app = FastAPI(title="Photo Peek - Dashboard")
 
 
 @app.middleware("http")
@@ -61,6 +61,22 @@ def _validate_date(value: str) -> str:
 def dashboard_page():
     db.init_db(db.DB_PATH)
     return FileResponse(ADMIN_HTML)
+
+
+@app.get("/api/browse")
+def browse_folders(path: str = ""):
+    target = Path(path).expanduser().resolve() if path else Path.cwd().resolve()
+    if not target.is_dir():
+        raise HTTPException(status_code=400, detail="Folder does not exist.")
+    try:
+        dirs = sorted(
+            (p.name for p in target.iterdir() if p.is_dir() and not p.name.startswith(".")),
+            key=str.lower,
+        )
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="Permission denied.")
+    parent = str(target.parent) if target.parent != target else ""
+    return {"path": str(target), "parent": parent, "dirs": dirs}
 
 
 @app.get("/api/shoots")

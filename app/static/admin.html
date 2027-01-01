@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Photo Priority — Dashboard</title>
+<title>Photo Peek — Dashboard</title>
 <style>
   :root {
     color-scheme: light;
@@ -261,7 +261,7 @@
       <path d="M16.6 12l-5.7 10"/>
     </svg>
     <div>
-      <div class="brand-title">Photo Priority</div>
+      <div class="brand-title">Photo Peek</div>
       <div class="brand-sub">Local Studio</div>
     </div>
   </div>
@@ -309,10 +309,22 @@
     <h2>Add Shoot</h2>
     <form class="row" id="add-form">
       <input name="name" placeholder="Shoot name" required>
-      <input name="folder" placeholder="Folder path (e.g. samples)" required>
+      <input name="folder" id="folder-input" placeholder="Folder path (e.g. samples)" required>
+      <button type="button" id="browse-btn">Browse…</button>
       <input name="expires_at" type="date" title="Optional expiry date">
       <button type="submit" class="primary">Add Shoot</button>
     </form>
+    <div id="picker" hidden style="margin-top:.75rem;padding:.75rem .9rem;background:var(--card-soft);border:1px solid var(--border);border-radius:12px">
+      <div class="toolbar" style="justify-content:space-between;margin-bottom:.5rem">
+        <span id="picker-path" class="link-box" style="cursor:default"></span>
+        <div class="toolbar">
+          <button type="button" id="picker-up">↑ Up</button>
+          <button type="button" id="picker-use" class="primary">Select folder</button>
+          <button type="button" id="picker-close">Cancel</button>
+        </div>
+      </div>
+      <div id="picker-dirs" style="display:flex;flex-wrap:wrap;gap:.4rem"></div>
+    </div>
     <div id="err" role="alert"></div>
   </section>
 
@@ -371,12 +383,58 @@ function setNav(activeId) {
 
 document.getElementById("nav-shoots").onclick = () => {
   setNav("nav-shoots");
-  document.getElementById("shoots-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+  window.scrollTo({ top: 0, behavior: "smooth" });
 };
 document.getElementById("nav-photos").onclick = () => {
-  if (!selectedShootId) return;
+  if (!selectedShootId) {
+    showError("Click 'View photos' on a shoot first.");
+    return;
+  }
+  showError("");
   setNav("nav-photos");
   document.getElementById("photos-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+};
+
+let pickerPath = "";
+let pickerParent = "";
+async function openPicker(path = "") {
+  try {
+    showError("");
+    const q = path ? `?path=${encodeURIComponent(path)}` : "";
+    const data = await api(`/api/browse${q}`);
+    pickerPath = data.path;
+    pickerParent = data.parent;
+    document.getElementById("picker-path").textContent = data.path;
+    document.getElementById("picker-up").disabled = !data.parent;
+    const dirsEl = document.getElementById("picker-dirs");
+    dirsEl.textContent = "";
+    if (!data.dirs.length) {
+      const m = document.createElement("span");
+      m.className = "muted";
+      m.textContent = "No subfolders.";
+      dirsEl.appendChild(m);
+    } else {
+      data.dirs.forEach((name) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = `📁 ${name}`;
+        b.onclick = () => openPicker(data.path.replace(/\/$/, "") + "/" + name);
+        dirsEl.appendChild(b);
+      });
+    }
+    document.getElementById("picker").hidden = false;
+  } catch (err) {
+    showError(err.message);
+  }
+}
+document.getElementById("browse-btn").onclick = () => openPicker(document.getElementById("folder-input").value.trim());
+document.getElementById("picker-up").onclick = () => { if (pickerParent) openPicker(pickerParent); };
+document.getElementById("picker-use").onclick = () => {
+  document.getElementById("folder-input").value = pickerPath;
+  document.getElementById("picker").hidden = true;
+};
+document.getElementById("picker-close").onclick = () => {
+  document.getElementById("picker").hidden = true;
 };
 
 async function api(url, opts = {}) {

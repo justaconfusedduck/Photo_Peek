@@ -23,7 +23,7 @@ async def _run(lan: bool) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Start Photo Priority servers.")
+    parser = argparse.ArgumentParser(description="Start Photo Peek servers.")
     parser.add_argument(
         "--lan",
         action="store_true",
