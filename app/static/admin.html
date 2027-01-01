@@ -197,11 +197,15 @@
     background: var(--teal-bg);
     padding: .22rem .55rem;
     border-radius: 6px;
+    border: 1px solid transparent;
     word-break: break-all;
     display: inline-block;
     width: fit-content;
     max-width: 100%;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease;
   }
+  .link-box:hover { background: #d4e6ec; border-color: #b7d3dc; }
   .actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 
   .badge {
@@ -315,6 +319,7 @@
   <section class="panel" id="shoots-panel">
     <h2>Shoots</h2>
     <div id="shoots"></div>
+    <div id="sync-panel" hidden></div>
   </section>
 
   <section class="panel" id="photos-panel" hidden>
@@ -340,7 +345,6 @@
         <button type="button" id="sync-btn" class="primary">Sync to darktable</button>
       </div>
     </div>
-    <div id="sync-panel" hidden></div>
     <div class="table-wrap">
       <table>
         <thead>
@@ -427,9 +431,27 @@ async function loadShoots() {
     meta.className = "muted";
     meta.textContent = `${s.photo_count} photos (${s.rated_count || 0} rated) · ${s.folder}`;
 
-    const link = document.createElement("div");
+    const url = shareUrl(s.token);
+    const link = document.createElement("button");
+    link.type = "button";
     link.className = "link-box";
-    link.textContent = shareUrl(s.token);
+    link.title = "Click to copy link";
+    link.textContent = url;
+    link.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = url;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      link.textContent = "Copied!";
+      clearTimeout(link._t);
+      link._t = setTimeout(() => { link.textContent = url; }, 1200);
+    };
     info.append(title, meta, link);
 
     const actions = document.createElement("div");
@@ -482,6 +504,12 @@ async function loadShoots() {
     openBtn.textContent = "View photos";
     openBtn.onclick = () => selectShoot(s.id, s.name);
 
+    const syncBtn = document.createElement("button");
+    syncBtn.className = "primary";
+    syncBtn.textContent = "Sync";
+    syncBtn.title = "Sync ratings to darktable";
+    syncBtn.onclick = () => syncShoot(s.id);
+
     const delBtn = document.createElement("button");
     delBtn.className = "danger";
     delBtn.textContent = "Delete";
@@ -493,13 +521,14 @@ async function loadShoots() {
         if (selectedShootId === s.id) {
           selectedShootId = null;
           document.getElementById("photos-panel").hidden = true;
+          document.getElementById("sync-panel").hidden = true;
           setNav("nav-shoots");
         }
         await loadShoots();
       } catch (e) { showError(e.message); }
     };
 
-    actions.append(expiry, toggle, regen, openBtn, delBtn);
+    actions.append(expiry, toggle, regen, openBtn, syncBtn, delBtn);
     row.append(info, actions);
     container.appendChild(row);
   });
@@ -595,15 +624,15 @@ document.getElementById("export-btn").onclick = () => {
   location.href = `/api/shoots/${selectedShootId}/export?min_stars=${encodeURIComponent(minStars)}`;
 };
 
-document.getElementById("sync-btn").onclick = async () => {
-  if (!selectedShootId) return;
+async function syncShoot(shootId) {
   if (!confirm("Please close darktable before syncing ratings. Ready to preview changes?")) return;
   const panel = document.getElementById("sync-panel");
   panel.hidden = false;
   panel.textContent = "Checking XMP files…";
+  panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
   try {
     showError("");
-    const plan = await api(`/api/shoots/${selectedShootId}/darktable/preview`);
+    const plan = await api(`/api/shoots/${shootId}/darktable/preview`);
     panel.textContent = "";
 
     const heading = document.createElement("strong");
@@ -639,7 +668,7 @@ document.getElementById("sync-btn").onclick = async () => {
       go.textContent = "Confirm & Sync";
       go.onclick = async () => {
         try {
-          const res = await api(`/api/shoots/${selectedShootId}/darktable/sync`, {
+          const res = await api(`/api/shoots/${shootId}/darktable/sync`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ confirm: true }),
@@ -665,6 +694,10 @@ document.getElementById("sync-btn").onclick = async () => {
     panel.hidden = true;
     showError(err.message);
   }
+}
+
+document.getElementById("sync-btn").onclick = () => {
+  if (selectedShootId) syncShoot(selectedShootId);
 };
 
 loadShoots().catch((e) => showError(e.message));

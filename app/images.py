@@ -5,7 +5,7 @@ from pathlib import Path
 from PIL import Image, ImageCms, ImageOps
 
 CACHE_DIR = Path(__file__).resolve().parent.parent / "data" / "cache"
-SIZES = {"thumb": 300, "preview": 1600}
+SIZES = {"thumb": 900, "preview": 3200}
 SRGB_PROFILE = ImageCms.createProfile("sRGB")
 
 

@@ -27,7 +27,8 @@ def main() -> None:
     parser.add_argument(
         "--lan",
         action="store_true",
-        help="Expose only the client server (port 8000) on your local network.",
+        default=True,
+        help="Expose only the client server (port 8000) on your local network (enabled by default).",
     )
     args = parser.parse_args()
     asyncio.run(_run(lan=args.lan))
